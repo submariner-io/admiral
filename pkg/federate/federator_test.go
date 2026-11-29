@@ -564,8 +564,10 @@ func testDelete() {
 
 			It("should return NotFound error", func(ctx SpecContext) {
 				t.resource.Name = ""
+				t.resource.GenerateName = GenerateNamePrefix
 
 				Expect(apierrors.IsNotFound(f.Delete(ctx, t.resource))).To(BeTrue())
+				assert.EnsureNoActionsForResource(&t.dynClient.Fake, "pods", "delete")
 			})
 		})
 	})

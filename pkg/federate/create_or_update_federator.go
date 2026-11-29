@@ -26,6 +26,7 @@ import (
 	"github.com/submariner-io/admiral/pkg/log"
 	"github.com/submariner-io/admiral/pkg/resource"
 	"github.com/submariner-io/admiral/pkg/util"
+	apierrors "k8s.io/apimachinery/pkg/api/errors"
 	"k8s.io/apimachinery/pkg/api/meta"
 	metav1 "k8s.io/apimachinery/pkg/apis/meta/v1"
 	"k8s.io/apimachinery/pkg/apis/meta/v1/unstructured"
@@ -122,10 +123,19 @@ func (f *createOrUpdateFederator) Delete(ctx context.Context, obj runtime.Object
 				len(list.Items), identifyingLabels)
 		}
 
-		if len(list.Items) == 1 {
-			obj = obj.DeepCopyObject()
-			resource.MustToMeta(obj).SetName(list.Items[0].GetName())
+		if len(list.Items) == 0 {
+			// Nothing to delete. Return NotFound rather than calling Delete with an empty
+			// name, which a real client rejects with a "name is required" error.
+			gvr, err := util.FindGroupVersionResource(toDelete, f.restMapper)
+			if err != nil {
+				return err //nolint:wrapcheck // No need to wrap
+			}
+
+			return apierrors.NewNotFound(gvr.GroupResource(), objMeta.GetGenerateName()) //nolint:wrapcheck // No need to wrap
 		}
+
+		obj = obj.DeepCopyObject()
+		resource.MustToMeta(obj).SetName(list.Items[0].GetName())
 	}
 
 	return f.baseFederator.Delete(ctx, obj)
