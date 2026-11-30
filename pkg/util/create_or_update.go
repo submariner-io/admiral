@@ -123,6 +123,11 @@ func maybeCreateOrUpdate[T runtime.Object](ctx context.Context, options CreateOr
 	logger := log.Logger{Logger: logr.FromContextOrDiscard(ctx)}
 
 	err := retry.RetryOnConflict(retry.DefaultRetry, func() error {
+		// Reset what a previous conflicting attempt may have set, otherwise a retry that finds nothing to change would
+		// return its result with no object.
+		result = OperationResultNone
+		returnObj = *new(T)
+
 		existing, err := getResource(ctx, &options)
 		if apierrors.IsNotFound(err) {
 			if op != opCreate {

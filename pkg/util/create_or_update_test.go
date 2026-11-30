@@ -300,6 +300,28 @@ var _ = Describe("CreateOrUpdate function", func() {
 				t.verifyPod(ctx)
 			})
 		})
+
+		Context("and Create initially returns AlreadyExists due to a simulated out-of-band create of the same resource", func() {
+			BeforeEach(func(ctx context.Context) {
+				t.createPod(ctx)
+
+				t.mutateFn = func(existing *unstructured.Unstructured) (*unstructured.Unstructured, error) {
+					return existing, nil
+				}
+			})
+
+			JustBeforeEach(func(ctx context.Context) {
+				fake.FailOnAction(t.testingFake, "pods", "get", apierrors.NewNotFound(schema.GroupResource{},
+					t.pod.GetName()), true)
+				fake.FailOnAction(t.testingFake, "pods", "create", apierrors.NewAlreadyExists(schema.GroupResource{},
+					t.pod.GetName()), true)
+			})
+
+			It("should return OperationResultNone", func(ctx SpecContext) {
+				Expect(createOrUpdate(ctx, util.OperationResultNone)).To(Succeed())
+				t.verifyPod(ctx)
+			})
+		})
 	})
 
 	t.testUpdate(createOrUpdate)
