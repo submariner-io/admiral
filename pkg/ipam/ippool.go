@@ -226,14 +226,14 @@ func (p *IPPool) Reserve(ips ...string) error {
 	defer p.mutex.Unlock()
 
 	for i := range num {
+		// Check this first, it also rejects malformed IPs, which StringIPToInt can't handle.
+		if !p.network.Contains(net.ParseIP(ips[i])) {
+			return fmt.Errorf("the requested IP %s is not contained in CIDR %s", ips[i], p.cidr)
+		}
+
 		intIPs[i] = StringIPToInt(ips[i])
 
-		_, found := p.available.Get(intIPs[i])
-		if !found {
-			if !p.network.Contains(net.ParseIP(ips[i])) {
-				return fmt.Errorf("the requested IP %s is not contained in CIDR %s", ips[i], p.cidr)
-			}
-
+		if _, found := p.available.Get(intIPs[i]); !found {
 			return fmt.Errorf("the requested IP %s is already allocated", ips[i])
 		}
 	}

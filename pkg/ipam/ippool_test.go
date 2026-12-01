@@ -288,6 +288,17 @@ func testPoolReserve() {
 		})
 	})
 
+	When("an IP is malformed", func() {
+		It("should return an error", func() {
+			Expect(t.pool.Reserve("not-an-ip")).NotTo(Succeed())
+			Expect(t.pool.Reserve("")).NotTo(Succeed())
+			Expect(t.pool.Reserve("169.254.1.1", "169.254.1")).NotTo(Succeed())
+
+			// Nothing should have been reserved.
+			Expect(t.pool.Reserve("169.254.1.1")).To(Succeed())
+		})
+	})
+
 	Specify("with no IPs should not return an error", func() {
 		Expect(t.pool.Reserve()).To(Succeed())
 	})
