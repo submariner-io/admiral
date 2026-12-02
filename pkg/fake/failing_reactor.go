@@ -31,6 +31,7 @@ type FailingReactor struct {
 	failOnDelete   error
 	failOnGet      error
 	failOnList     error
+	failOnPatch    error
 	mutex          sync.Mutex
 	resetOnFailure bool
 }
@@ -67,6 +68,10 @@ func (f *FailingReactor) react(action testing.Action) (bool, runtime.Object, err
 		fail = &f.failOnDelete
 	case "list":
 		fail = &f.failOnList
+	case "patch":
+		fail = &f.failOnPatch
+	default:
+		return false, nil, nil
 	}
 
 	if *fail != nil {
@@ -122,4 +127,11 @@ func (f *FailingReactor) SetFailOnList(err error) {
 	defer f.mutex.Unlock()
 
 	f.failOnList = err
+}
+
+func (f *FailingReactor) SetFailOnPatch(err error) {
+	f.mutex.Lock()
+	defer f.mutex.Unlock()
+
+	f.failOnPatch = err
 }
