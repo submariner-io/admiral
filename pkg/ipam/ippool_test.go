@@ -257,6 +257,29 @@ func testPoolRelease() {
 			Expect(set.New(ips...).Has("169.253.1.1")).To(BeFalse())
 		})
 	})
+
+	When("the network or broadcast address is released", func() {
+		It("should return an error and not add it to the pool", func() {
+			size := t.pool.Size()
+
+			Expect(t.pool.Release("169.254.1.0")).To(HaveOccurred())
+			Expect(t.pool.Release("169.254.1.255")).To(HaveOccurred())
+			Expect(t.pool.Size()).To(Equal(size))
+
+			ips := t.allocate(size)
+			Expect(set.New(ips...).HasAny("169.254.1.0", "169.254.1.255")).To(BeFalse())
+		})
+	})
+
+	When("a valid and an invalid IP are released together", func() {
+		It("should return an error and release neither", func() {
+			ip := t.allocate(1)[0]
+			size := t.pool.Size()
+
+			Expect(t.pool.Release(ip, "169.254.1.255")).To(HaveOccurred())
+			Expect(t.pool.Size()).To(Equal(size))
+		})
+	})
 }
 
 func testPoolReserve() {
@@ -360,6 +383,21 @@ func testMetricsReporting() {
 			for i := 1; i <= count; i++ {
 				Expect(metricsCh).To(Receive(Equal("deallocated")))
 			}
+		})
+	})
+
+	When("an IP is released twice", func() {
+		It("should report a single deallocation", func() {
+			Expect(metricsCh).To(Receive(Equal("availabile/254")))
+
+			ip := t.allocate(1)[0]
+			Expect(metricsCh).To(Receive(Equal("allocated/1")))
+
+			Expect(t.pool.Release(ip)).To(Succeed())
+			Expect(metricsCh).To(Receive(Equal("deallocated")))
+
+			Expect(t.pool.Release(ip)).To(Succeed())
+			Consistently(metricsCh).ShouldNot(Receive())
 		})
 	})
 }
