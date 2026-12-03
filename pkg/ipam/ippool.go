@@ -202,12 +202,30 @@ func (p *IPPool) Release(ips ...string) error {
 	p.mutex.Lock()
 	defer p.mutex.Unlock()
 
-	for _, ip := range ips {
+	// Validate every IP before releasing any, so a bad one doesn't leave the others half released.
+	first := ipToInt(p.network.IP) + 1
+	intIPs := make([]uint32, len(ips))
+
+	for i, ip := range ips {
 		if !p.network.Contains(net.ParseIP(ip)) {
 			return fmt.Errorf("released IP %s is not contained in CIDR %s", ip, p.cidr)
 		}
 
-		p.available.Put(StringIPToInt(ip), ip)
+		intIPs[i] = StringIPToInt(ip)
+
+		// The network and broadcast addresses are never part of the pool.
+		if intIPs[i] < first || intIPs[i] >= first+p.size {
+			return fmt.Errorf("released IP %s is not an allocatable address in CIDR %s", ip, p.cidr)
+		}
+	}
+
+	for i, ip := range ips {
+		// Releasing an IP that's already free changes nothing, so don't count it as a deallocation.
+		if _, found := p.available.Get(intIPs[i]); found {
+			continue
+		}
+
+		p.available.Put(intIPs[i], ip)
 		p.metrics.RecordIPDeallocated(p.cidr)
 	}
 
