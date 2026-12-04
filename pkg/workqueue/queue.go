@@ -182,27 +182,35 @@ func (q *queueType) NumRequeues(key string) int {
 }
 
 func (q *queueType) ShutDownWithDrain(ctx context.Context) error {
-	done := make(chan struct{})
-
-	go func() {
-		for {
-			q.TypedRateLimitingInterface.ShutDownWithDrain()
-
-			// The queue should be empty after ShutDownWithDrain returns, but sometimes it isn't so ensure it is.
-			if q.Len() == 0 {
-				break
-			}
-		}
-
-		done <- struct{}{}
-	}()
-
 	if _, ok := ctx.Deadline(); !ok {
 		var cancel context.CancelFunc
 
 		ctx, cancel = context.WithTimeout(ctx, time.Second*5)
 		defer cancel()
 	}
+
+	done := make(chan struct{})
+
+	go func() {
+		for {
+			q.TypedRateLimitingInterface.ShutDownWithDrain()
+
+			// Once timed out, don't drain again: that would undo the ShutDown call below.
+			if ctx.Err() != nil {
+				break
+			}
+
+			// The queue should be empty after ShutDownWithDrain returns, but sometimes it isn't so ensure it is.
+			if q.Len() == 0 {
+				// A worker may have taken the last item after the drain returned, so wait for it too.
+				q.TypedRateLimitingInterface.ShutDownWithDrain()
+
+				break
+			}
+		}
+
+		done <- struct{}{}
+	}()
 
 	select {
 	case <-done:
