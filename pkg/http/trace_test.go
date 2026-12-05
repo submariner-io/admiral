@@ -201,6 +201,24 @@ var _ = Describe("HTTP Trace Metrics", func() {
 		})
 	})
 
+	Context("when added to another REST config with the same component name", func() {
+		It("should record the metrics of both in the same collectors", func() {
+			doHttpGet(httpServer.URL)
+
+			otherConfig := &rest.Config{Host: httpServer.URL}
+			admiralhttp.AddTraceMetrics(otherConfig, compName)
+
+			var err error
+			httpClient, err = rest.HTTPClientFor(otherConfig)
+			Expect(err).NotTo(HaveOccurred())
+
+			doHttpGet(httpServer.URL)
+
+			metrics := collectMetrics(compName)
+			Expect(findMetric(metrics, admiralhttp.FirstResponseByteDurationSecondsMetric)).To(Equal(2))
+		})
+	})
+
 	Context("with metrics disabled", func() {
 		BeforeEach(func() {
 			global.Init(&corev1.ConfigMap{
