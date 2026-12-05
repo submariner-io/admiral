@@ -24,6 +24,7 @@ import (
 	"net/http/httptrace"
 	"time"
 
+	"github.com/pkg/errors"
 	"github.com/prometheus/client_golang/prometheus"
 	"github.com/submariner-io/admiral/pkg/global"
 	"github.com/submariner-io/admiral/pkg/log"
@@ -81,6 +82,9 @@ type httpTraceRoundTripper struct {
 	enableLogging                  bool
 }
 
+// AddTraceMetrics traces the HTTP connections of the clients built from the given REST config and records Prometheus
+// metrics for them under the given component name. It may be called for more than one REST config with the same
+// component name, in which case they share the metrics.
 func AddTraceMetrics(restConfig *rest.Config, compName string) {
 	if global.Get(DisableHTTPTraceMetrics, false) {
 		logger.Info("HTTP connection tracing and metrics disabled")
@@ -101,7 +105,7 @@ func AddTraceMetrics(restConfig *rest.Config, compName string) {
 		},
 		[]string{"host", "reused"},
 	)
-	prometheus.MustRegister(rt.k8sConnectionsTotal)
+	rt.k8sConnectionsTotal = mustRegisterOrReuse(rt.k8sConnectionsTotal)
 
 	rt.k8sConnectionIdleTime = prometheus.NewHistogramVec(
 		prometheus.HistogramOpts{
@@ -113,7 +117,7 @@ func AddTraceMetrics(restConfig *rest.Config, compName string) {
 		},
 		[]string{"host"},
 	)
-	prometheus.MustRegister(rt.k8sConnectionIdleTime)
+	rt.k8sConnectionIdleTime = mustRegisterOrReuse(rt.k8sConnectionIdleTime)
 
 	rt.k8sConnectionErrors = prometheus.NewCounterVec(
 		prometheus.CounterOpts{
@@ -124,7 +128,7 @@ func AddTraceMetrics(restConfig *rest.Config, compName string) {
 		},
 		[]string{"host", "error_type"},
 	)
-	prometheus.MustRegister(rt.k8sConnectionErrors)
+	rt.k8sConnectionErrors = mustRegisterOrReuse(rt.k8sConnectionErrors)
 
 	rt.k8sTLSHandshakeDuration = prometheus.NewHistogramVec(
 		prometheus.HistogramOpts{
@@ -136,7 +140,7 @@ func AddTraceMetrics(restConfig *rest.Config, compName string) {
 		},
 		[]string{"host"},
 	)
-	prometheus.MustRegister(rt.k8sTLSHandshakeDuration)
+	rt.k8sTLSHandshakeDuration = mustRegisterOrReuse(rt.k8sTLSHandshakeDuration)
 
 	rt.k8sConnectionEstablishDuration = prometheus.NewHistogramVec(
 		prometheus.HistogramOpts{
@@ -148,7 +152,7 @@ func AddTraceMetrics(restConfig *rest.Config, compName string) {
 		},
 		[]string{"host", "network", "status"},
 	)
-	prometheus.MustRegister(rt.k8sConnectionEstablishDuration)
+	rt.k8sConnectionEstablishDuration = mustRegisterOrReuse(rt.k8sConnectionEstablishDuration)
 
 	rt.k8sDNSLookupDuration = prometheus.NewHistogramVec(
 		prometheus.HistogramOpts{
@@ -160,7 +164,7 @@ func AddTraceMetrics(restConfig *rest.Config, compName string) {
 		},
 		[]string{"host"},
 	)
-	prometheus.MustRegister(rt.k8sDNSLookupDuration)
+	rt.k8sDNSLookupDuration = mustRegisterOrReuse(rt.k8sDNSLookupDuration)
 
 	rt.k8sFirstResponseByteDuration = prometheus.NewHistogramVec(
 		prometheus.HistogramOpts{
@@ -172,7 +176,7 @@ func AddTraceMetrics(restConfig *rest.Config, compName string) {
 		},
 		[]string{"host", "method"},
 	)
-	prometheus.MustRegister(rt.k8sFirstResponseByteDuration)
+	rt.k8sFirstResponseByteDuration = mustRegisterOrReuse(rt.k8sFirstResponseByteDuration)
 
 	rt.k8sHTTPProtocol = prometheus.NewCounterVec(
 		prometheus.CounterOpts{
@@ -183,7 +187,7 @@ func AddTraceMetrics(restConfig *rest.Config, compName string) {
 		},
 		[]string{"host", "protocol"},
 	)
-	prometheus.MustRegister(rt.k8sHTTPProtocol)
+	rt.k8sHTTPProtocol = mustRegisterOrReuse(rt.k8sHTTPProtocol)
 
 	restConfig.Wrap(func(wrapped nethttp.RoundTripper) nethttp.RoundTripper {
 		// This is invoked for each transport built from the config (and copies of it) so return a separate
@@ -195,6 +199,25 @@ func AddTraceMetrics(restConfig *rest.Config, compName string) {
 	})
 
 	logger.Info("HTTP connection tracing and metrics enabled")
+}
+
+// mustRegisterOrReuse registers the given collector or, if an equivalent one is already registered, eg by a previous
+// AddTraceMetrics call with the same component name, returns the registered one so the metrics are shared. Like
+// prometheus.MustRegister, it panics on any other registration error.
+func mustRegisterOrReuse[T prometheus.Collector](collector T) T {
+	err := prometheus.Register(collector)
+	if err == nil {
+		return collector
+	}
+
+	var alreadyRegistered prometheus.AlreadyRegisteredError
+	if errors.As(err, &alreadyRegistered) {
+		if existing, ok := alreadyRegistered.ExistingCollector.(T); ok {
+			return existing
+		}
+	}
+
+	panic(err)
 }
 
 //nolint:gocognit,gocyclo // High complexity is inherent to httptrace.ClientTrace callback structure
