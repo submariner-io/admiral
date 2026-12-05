@@ -37,7 +37,13 @@ func AddFilteringWatchReactor(f *testing.Fake) {
 }
 
 func filterEvent(event watch.Event, restrictions *testing.WatchRestrictions) (watch.Event, bool) {
-	if restrictions.Labels != nil && !restrictions.Labels.Matches(labels.Set(resource.MustToMeta(event.Object).GetLabels())) {
+	objMeta := resource.MustToMeta(event.Object)
+
+	if restrictions.Labels != nil && !restrictions.Labels.Matches(labels.Set(objMeta.GetLabels())) {
+		return event, false
+	}
+
+	if restrictions.Fields != nil && !restrictions.Fields.Matches(objectFieldSet(objMeta)) {
 		return event, false
 	}
 
