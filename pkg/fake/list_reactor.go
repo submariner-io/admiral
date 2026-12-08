@@ -23,6 +23,7 @@ import (
 
 	"github.com/submariner-io/admiral/pkg/resource"
 	"k8s.io/apimachinery/pkg/api/meta"
+	metav1 "k8s.io/apimachinery/pkg/apis/meta/v1"
 	"k8s.io/apimachinery/pkg/fields"
 	"k8s.io/apimachinery/pkg/runtime"
 	"k8s.io/client-go/testing"
@@ -56,10 +57,7 @@ func (r *filteringListReactor) react(action testing.Action) (bool, runtime.Objec
 		filtered := []runtime.Object{}
 
 		for i := range objs {
-			objMeta := resource.MustToMeta(objs[i])
-
-			fieldSet := fields.Set{"metadata.namespace": objMeta.GetNamespace(), "metadata.name": objMeta.GetName()}
-			if listAction.ListRestrictions.Fields.Matches(fieldSet) {
+			if listAction.ListRestrictions.Fields.Matches(objectFieldSet(resource.MustToMeta(objs[i]))) {
 				filtered = append(filtered, objs[i])
 			}
 		}
@@ -70,4 +68,9 @@ func (r *filteringListReactor) react(action testing.Action) (bool, runtime.Objec
 	default:
 		return false, nil, fmt.Errorf("invalid action: %#v", action)
 	}
+}
+
+// objectFieldSet returns the fields of the given object that the reactors support in field selectors.
+func objectFieldSet(objMeta metav1.Object) fields.Set {
+	return fields.Set{"metadata.namespace": objMeta.GetNamespace(), "metadata.name": objMeta.GetName()}
 }
