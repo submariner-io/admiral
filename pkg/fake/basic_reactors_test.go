@@ -229,14 +229,21 @@ var _ = Describe("List", func() {
 var _ = Describe("Watch", func() {
 	t := newBasicReactorsTestDriver()
 
-	var watcher watch.Interface
+	var (
+		watcher     watch.Interface
+		listOptions metav1.ListOptions
+	)
+
+	BeforeEach(func() {
+		listOptions = metav1.ListOptions{
+			LabelSelector: k8slabels.SelectorFromSet(t.pod.Labels).String(),
+		}
+	})
 
 	JustBeforeEach(func(ctx SpecContext) {
 		var err error
 
-		watcher, err = t.client.CoreV1().Pods(testNamespace).Watch(ctx, metav1.ListOptions{
-			LabelSelector: k8slabels.SelectorFromSet(t.pod.Labels).String(),
-		})
+		watcher, err = t.client.CoreV1().Pods(testNamespace).Watch(ctx, listOptions)
 		Expect(err).To(Succeed())
 	})
 
@@ -244,36 +251,65 @@ var _ = Describe("Watch", func() {
 		watcher.Stop()
 	})
 
+	assertAddedEvent := func(name string) {
+		select {
+		case event, ok := <-watcher.ResultChan():
+			Expect(ok).To(BeTrue())
+
+			//nolint:exhaustive // Other types handled in default case.
+			switch event.Type {
+			case watch.Added:
+				Expect(resource.MustToMeta(event.Object).GetName()).To(Equal(name))
+			default:
+				Fail("Received unexpected watch event: " + resource.ToJSON(event))
+			}
+		case <-time.After(1 * time.Second):
+			Fail("Did not receive expected watch event")
+		}
+	}
+
+	assertNoEvent := func() {
+		select {
+		case event := <-watcher.ResultChan():
+			Fail("Received unexpected watch event: " + resource.ToJSON(event))
+		case <-time.After(300 * time.Millisecond):
+		}
+	}
+
 	When("a label selector is specified", func() {
 		It("should correctly filter the resources", func(ctx SpecContext) {
 			t.pod = t.assertCreateSuccess(ctx, t.pod)
-
-			select {
-			case event, ok := <-watcher.ResultChan():
-				Expect(ok).To(BeTrue())
-
-				//nolint:exhaustive // Other types handled in default case.
-				switch event.Type {
-				case watch.Added:
-					Expect(resource.MustToMeta(event.Object).GetName()).To(Equal(t.pod.Name))
-				default:
-					Fail("Received unexpected watch event: " + resource.ToJSON(event))
-				}
-			case <-time.After(1 * time.Second):
-				Fail("Did not receive expected watch event")
-			}
+			assertAddedEvent(t.pod.Name)
 
 			t.assertCreateSuccess(ctx, &corev1.Pod{
 				ObjectMeta: metav1.ObjectMeta{
 					Name: "other-pod",
 				},
 			})
+			assertNoEvent()
+		})
+	})
 
-			select {
-			case event := <-watcher.ResultChan():
-				Fail("Received unexpected watch event: " + resource.ToJSON(event))
-			case <-time.After(300 * time.Millisecond):
+	When("a field selector is specified", func() {
+		BeforeEach(func() {
+			t.pod.Name = "test-pod"
+
+			listOptions = metav1.ListOptions{
+				FieldSelector: fields.OneTermEqualSelector("metadata.name", t.pod.Name).String(),
 			}
+		})
+
+		It("should correctly filter the resources", func(ctx SpecContext) {
+			t.pod = t.assertCreateSuccess(ctx, t.pod)
+			assertAddedEvent(t.pod.Name)
+
+			t.assertCreateSuccess(ctx, &corev1.Pod{
+				ObjectMeta: metav1.ObjectMeta{
+					Name:   "other-pod",
+					Labels: t.pod.Labels,
+				},
+			})
+			assertNoEvent()
 		})
 	})
 })
