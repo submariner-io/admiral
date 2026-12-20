@@ -95,6 +95,20 @@ var _ = Describe("HTTP Trace Metrics", func() {
 		_, _ = io.ReadAll(resp.Body)
 	}
 
+	// doFailingHttpGet issues a GET that is expected to fail and returns the error.
+	// net/http only returns a non-nil response alongside an error when CheckRedirect
+	// fails, but closing the body on that path keeps the request leak-free either way.
+	doFailingHttpGet := func(client *http.Client, url string) error {
+		resp, err := client.Get(url + "/test")
+		if err != nil {
+			return err
+		}
+
+		defer resp.Body.Close()
+
+		return nil
+	}
+
 	It("should trace successful HTTP request", func() {
 		doHttpGet(httpServer.URL)
 
@@ -126,7 +140,7 @@ var _ = Describe("HTTP Trace Metrics", func() {
 
 	It("should record connection errors", func() {
 		// Try to connect to a port that's not listening
-		_, err := httpClient.Get("http://127.0.0.1:1/test")
+		err := doFailingHttpGet(httpClient, "http://127.0.0.1:1")
 		Expect(err).To(HaveOccurred())
 
 		metrics := collectMetrics(compName)
@@ -172,7 +186,7 @@ var _ = Describe("HTTP Trace Metrics", func() {
 			})
 
 			It("should record TLS handshake error", func() {
-				_, err := httpClient.Get(httpServer.URL + "/test")
+				err := doFailingHttpGet(httpClient, httpServer.URL)
 				Expect(err).To(HaveOccurred())
 
 				metrics := collectMetrics(compName)
@@ -193,7 +207,7 @@ var _ = Describe("HTTP Trace Metrics", func() {
 
 			doHttpGet(httpServer.URL)
 
-			_, err = otherClient.Get(httpServer.URL + "/test")
+			err = doFailingHttpGet(otherClient, httpServer.URL)
 			Expect(err).To(MatchError(ContainSubstring("other transport used")))
 
 			metrics := collectMetrics(compName)
